@@ -206,15 +206,22 @@ tc_exact() { # true only if $TC holds the exact pinned versions
   [ -x "$TC/usr/lib/llvm-18/bin/ld.lld" ] || return 1
   [ -x "$TC/usr/bin/aarch64-linux-gnu-gcc" ] || return 1
   [ -x "$TC/usr/bin/arm-linux-gnueabi-gcc" ] || return 1
-  LD_LIBRARY_PATH="$TC/usr/lib/x86_64-linux-gnu:$TC/usr/lib/llvm-18/lib" \
-    "$TC/usr/lib/llvm-18/bin/clang" --version 2>/dev/null | head -1 \
-    | grep -q "clang version 18.1.3" || return 1
-  LD_LIBRARY_PATH="$TC/usr/lib/x86_64-linux-gnu:$TC/usr/lib/llvm-18/lib" \
-    "$TC/usr/lib/llvm-18/bin/ld.lld" --version 2>/dev/null | head -1 \
-    | grep -q "LLD 18.1.3" || return 1
-  LD_LIBRARY_PATH="$TC/usr/lib/x86_64-linux-gnu" \
-    "$TC/usr/bin/aarch64-linux-gnu-gcc" --version 2>/dev/null | head -1 \
-    | grep -q "13.3.0" || return 1
+  # Exact version gate. On mismatch, print what each binary actually
+  # reported (including loader errors, e.g. a too-old host glibc) so
+  # the failure is diagnosable from the log alone.
+  local out
+  out=$(LD_LIBRARY_PATH="$TC/usr/lib/x86_64-linux-gnu:$TC/usr/lib/llvm-18/lib" \
+    "$TC/usr/lib/llvm-18/bin/clang" --version 2>&1 | head -1)
+  echo "$out" | grep -q "clang version 18.1.3" || {
+    echo "toolchain check: clang reported: ${out:-<no output>}" >&2; return 1; }
+  out=$(LD_LIBRARY_PATH="$TC/usr/lib/x86_64-linux-gnu:$TC/usr/lib/llvm-18/lib" \
+    "$TC/usr/lib/llvm-18/bin/ld.lld" --version 2>&1 | head -1)
+  echo "$out" | grep -q "LLD 18.1.3" || {
+    echo "toolchain check: ld.lld reported: ${out:-<no output>}" >&2; return 1; }
+  out=$(LD_LIBRARY_PATH="$TC/usr/lib/x86_64-linux-gnu" \
+    "$TC/usr/bin/aarch64-linux-gnu-gcc" --version 2>&1 | head -1)
+  echo "$out" | grep -q "13.3.0" || {
+    echo "toolchain check: aarch64 gcc reported: ${out:-<no output>}" >&2; return 1; }
   return 0
 }
 preflight

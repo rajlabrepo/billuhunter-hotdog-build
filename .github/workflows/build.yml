@@ -5,7 +5,11 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    # Ubuntu 24.04 is required: the pinned toolchain packages are the
+    # Ubuntu 24.04 (noble) builds and libllvm18 needs libc6 >= 2.38,
+    # which ubuntu-22.04 (glibc 2.35) does not have - clang then fails
+    # to even start and the pinned-version check in build-all.sh fails.
+    runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
       - name: Checkout
