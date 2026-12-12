@@ -1,0 +1,44 @@
+name: Build BilluHunter NetHunter hotdog
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openssl python3 cpio bc flex bison perl make tar xz-utils curl dpkg-dev libssl-dev libelf-dev
+
+      - name: Build kernel (auto-build script)
+        env:
+          BOOT_BASE: ${{ github.workspace }}/boot-base.img
+        run: |
+          bash build-all.sh 2>&1 | tee build-github.log
+
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: billuhunter-hotdog-build
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            ~/nethunter-auto-build/dist/BilluHunter-NetHunter-Kernel-hotdog.zip
+            ~/nethunter-auto-build/dist/BilluHunter-NetHunter-Modules-hotdog.zip
+            ~/nethunter-auto-build/dist/boot-nethunter-hotdog.img
+            ~/nethunter-auto-build/dist/build-report.txt
+            build-github.log
