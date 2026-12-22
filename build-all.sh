@@ -247,7 +247,7 @@ fetch_pinned_toolchain() {
   say "pinned toolchain not found at $TC - downloading exact Ubuntu 24.04 packages"
   local base="https://archive.ubuntu.com/ubuntu"
   local entry file sha n=0 total=28
-  entry="pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.11_amd64.deb f545dc75df4b24ddc9bcd41e650d08fb6dd26bfbc08604cde3be2e7a04c3b8ef"
+  entry="pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.12_amd64.deb 422e040beeb38c2f1dd6beaa0b22eed85e16aa7b2fe85d81961a04f1c3f0451c"
   n=$((n+1)); file=$(basename "${entry%% *}"); sha="${entry##* }"
   say "toolchain package $n/$total: $file"
   if [ ! -f "$debdir/$file" ] || ! echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null 2>&1; then
@@ -279,7 +279,7 @@ fetch_pinned_toolchain() {
     mv "$debdir/$file.part" "$debdir/$file"
   fi
   echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null || die "pinned toolchain package checksum mismatch: $file"
-  entry="pool/main/g/gcc-13-cross/libgcc-13-dev-arm64-cross_13.3.0-6ubuntu2~24.04.1cross1_all.deb eda9d79e18170fd46ee0ed62aa391f52bfe8c1a336d53162f2e1c0a675af548f"
+  entry="pool/main/g/gcc-13-cross/libgcc-13-dev-arm64-cross_13.3.0-6ubuntu2~24.04.2cross1_all.deb e580b964106811c952a0fe39401b36518ca4e651a0306b8d8a9e48cfeb5abc2c"
   n=$((n+1)); file=$(basename "${entry%% *}"); sha="${entry##* }"
   say "toolchain package $n/$total: $file"
   if [ ! -f "$debdir/$file" ] || ! echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null 2>&1; then
@@ -295,7 +295,7 @@ fetch_pinned_toolchain() {
     mv "$debdir/$file.part" "$debdir/$file"
   fi
   echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null || die "pinned toolchain package checksum mismatch: $file"
-  entry="pool/universe/b/binutils/binutils-arm-linux-gnueabi_2.42-4ubuntu2.11_amd64.deb b53b5d8f645ffde3824e02b14ba986d5ec415468c71f2b9e302b8024df5df439"
+  entry="pool/universe/b/binutils/binutils-arm-linux-gnueabi_2.42-4ubuntu2.12_amd64.deb 6e3b4375a70b20346daafc413fcd1d3952d31bcfc2a9d5fca0e4b0e25edd4be1"
   n=$((n+1)); file=$(basename "${entry%% *}"); sha="${entry##* }"
   say "toolchain package $n/$total: $file"
   if [ ! -f "$debdir/$file" ] || ! echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null 2>&1; then
@@ -367,7 +367,7 @@ fetch_pinned_toolchain() {
     mv "$debdir/$file.part" "$debdir/$file"
   fi
   echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null || die "pinned toolchain package checksum mismatch: $file"
-  entry="pool/main/g/gcc-13-cross/cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.1cross1_amd64.deb 6aafe2a7820e497263d871519326dc3e5bcecc0583cc49852c05abda8c1d2e55"
+  entry="pool/main/g/gcc-13-cross/cpp-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb 9b9ad9e6c16bf1953f4ceca32f7dfbeaa648db8fa8fcfffe3eb0ace86c9fa6ad"
   n=$((n+1)); file=$(basename "${entry%% *}"); sha="${entry##* }"
   say "toolchain package $n/$total: $file"
   if [ ! -f "$debdir/$file" ] || ! echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null 2>&1; then
@@ -375,7 +375,7 @@ fetch_pinned_toolchain() {
     mv "$debdir/$file.part" "$debdir/$file"
   fi
   echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null || die "pinned toolchain package checksum mismatch: $file"
-  entry="pool/main/g/gcc-13-cross/gcc-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.1cross1_amd64.deb 154d549389d13010bc0ef2e89c7870e22c4193afa69335f8e57c5fc891e75578"
+  entry="pool/main/g/gcc-13-cross/gcc-13-aarch64-linux-gnu_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb afc0bbc0b4e9bd214934d380b9d2028ecf2888fd976ad7c06bbe9b1f4be08de3"
   n=$((n+1)); file=$(basename "${entry%% *}"); sha="${entry##* }"
   say "toolchain package $n/$total: $file"
   if [ ! -f "$debdir/$file" ] || ! echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null 2>&1; then
@@ -383,7 +383,7 @@ fetch_pinned_toolchain() {
     mv "$debdir/$file.part" "$debdir/$file"
   fi
   echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null || die "pinned toolchain package checksum mismatch: $file"
-  entry="pool/main/g/gcc-13-cross/gcc-13-aarch64-linux-gnu-base_13.3.0-6ubuntu2~24.04.1cross1_amd64.deb 2246058ef9d122c26c9ae9b2ab6843d2504806e68e45c7842dd30dda15e94723"
+  entry="pool/main/g/gcc-13-cross/gcc-13-aarch64-linux-gnu-base_13.3.0-6ubuntu2~24.04.2cross1_amd64.deb eca34c45e892de3088936b406a1e23d04ad80e5fc93632a186449a4619dedb5d"
   n=$((n+1)); file=$(basename "${entry%% *}"); sha="${entry##* }"
   say "toolchain package $n/$total: $file"
   if [ ! -f "$debdir/$file" ] || ! echo "$sha  $debdir/$file" | sha256sum -c - >/dev/null 2>&1; then
