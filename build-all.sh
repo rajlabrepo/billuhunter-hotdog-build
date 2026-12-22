@@ -967,13 +967,40 @@ for line in open(src).read().splitlines():
         cur['hunks'].append([line])
     elif cur is not None and cur['hunks']:
         cur['hunks'][-1].append(line)
-out, kept, dropped = [], 0, 0
+# Second pass rule: integration hunks may declare/call a helper that
+# the donor de-staticised in a separate hunk carrying no keyword
+# (filename_lookup in fs/namei.c: pinned tree has it static, donor
+# makes it global for the SuSFS callers in fs/open.c + fs/stat.c).
+# Dropping that hunk left the callers with an undefined symbol at
+# vmlinux link (run 51050494906). Collect extern-declared symbols
+# from kept hunks and also keep hunks that de-staticise them.
+extern_syms = set()
+for f in files:
+    for h in f['hunks']:
+        if kw.search('\n'.join(h[1:])):
+            for l in h[1:]:
+                if l.startswith('+'):
+                    m = re.search(r'\bextern\b[^;]*?\b(\w+)\s*\(', l)
+                    if m: extern_syms.add(m.group(1))
+def destaticises(h):
+    removed = [l[1:] for l in h[1:] if l.startswith('-')]
+    added = [l[1:] for l in h[1:] if l.startswith('+')]
+    for sym in extern_syms:
+        if any(re.search(r'\bstatic\b[^;]*\b%s\s*\(' % sym, l) for l in removed) \
+           and any(re.search(r'\b%s\s*\(' % sym, l) and 'static' not in l
+                   for l in added):
+            return sym
+    return None
+out, kept, dropped, destatic = [], 0, 0, []
 for f in files:
     body, offset = [], 0
     for h in f['hunks']:
         m = hdr.match(h[0]); old_start = int(m.group(1))
         if not kw.search('\n'.join(h[1:])):
-            dropped += 1; continue
+            sym = destaticises(h)
+            if not sym:
+                dropped += 1; continue
+            destatic.append(sym)
         kept += 1
         old_n = sum(1 for l in h[1:] if l[:1] in ' -')
         new_n = sum(1 for l in h[1:] if l[:1] in ' +')
@@ -984,7 +1011,8 @@ for f in files:
     if body:
         out.extend(f['head']); out.extend(body)
 open(dst, 'w').write('\n'.join(out) + '\n')
-print('port patch hunks: kept %d integration, dropped %d drift' % (kept, dropped))
+print('port patch hunks: kept %d integration (incl. de-staticised: %s), dropped %d drift'
+      % (kept, ','.join(sorted(set(destatic))) or 'none', dropped))
 PYEOF
   git -C "$KSRC" apply --whitespace=nowarn "$WORK/port.patch" || die "SuSFS port patch rejected - manual port needed (see GAPS.md)"
 fi
@@ -997,6 +1025,12 @@ if grep -q "v3.4.0-legacy" "$KSRC/drivers/kernelsu/Kbuild" 2>/dev/null; then
   echo "KSU_GIT_TAG label fixed to v3.4.2"
 fi
 grep -m1 "SUSFS_VERSION" "$KSRC/include/linux/susfs.h" || die "SuSFS header missing after port"
+# SuSFS callers in fs/open.c + fs/stat.c need the global definition;
+# a static one here means the de-staticise hunk was filtered out and
+# vmlinux link will fail with undefined symbol filename_lookup.
+grep -q "^int filename_lookup(" "$KSRC/fs/namei.c" \
+  || die "filename_lookup is not global in fs/namei.c after SuSFS port - de-staticise hunk missing"
+echo "filename_lookup global definition verified in fs/namei.c"
 
 # ------------------------------------------------------------ kernel patches
 # Note: 05-pelt-halflife-16-experiment.patch is not in the list below on
