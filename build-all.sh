@@ -1563,6 +1563,8 @@ awk -F'\t' '$1 ~ /-/ {bad=1} END {exit bad}' "$PACK/modules.tsv" || die "modules
 grep -q '^BLOCK=boot' "$AK3/anykernel.sh" || die "AK3 BLOCK uppercase missing"
 grep -q '^IS_SLOT_DEVICE=1' "$AK3/anykernel.sh" || die "AK3 IS_SLOT_DEVICE uppercase missing"
 grep -q '/dev/block/mapper/vendor_dlkm' "$AK3/anykernel.sh" || die "AK3 vendor mapper path missing"
+grep -q 'B I L L U H U N T E R' "$AK3/anykernel.sh" || die "kernel banner name missing"
+grep -q 'B I L L U H U N T E R' "$PACK/customize.sh" || die "modules banner name missing"
 grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
 grep -q 'N E T H U N T E R   M O D U L E S' "$PACK/customize.sh" || die "modules banner line missing"
 [ -f "$PACK/unload-manual.sh" ] || die "unload-manual.sh missing from module zip"
