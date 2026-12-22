@@ -26,6 +26,26 @@ PATCH_VBMETA_FLAG=auto
 
 . tools/ak3-core.sh
 
+ui_print " "
+ui_print "██████╗ ██╗██╗     ██╗     ██╗   ██╗"
+ui_print "██╔══██╗██║██║     ██║     ██║   ██║"
+ui_print "██████╔╝██║██║     ██║     ██║   ██║"
+ui_print "██╔══██╗██║██║     ██║     ██║   ██║"
+ui_print "██████╔╝██║███████╗███████╗╚██████╔╝"
+ui_print "╚═════╝ ╚═╝╚══════╝╚══════╝ ╚═════╝"
+ui_print "██╗  ██╗██╗   ██╗███╗   ██╗████████╗███████╗██████╗"
+ui_print "██║  ██║██║   ██║████╗  ██║╚══██╔══╝██╔════╝██╔══██╗"
+ui_print "███████║██║   ██║██╔██╗ ██║   ██║   █████╗  ██████╔╝"
+ui_print "██╔══██║██║   ██║██║╚██╗██║   ██║   ██╔══╝  ██╔══██╗"
+ui_print "██║  ██║╚██████╔╝██║ ╚████║   ██║   ███████╗██║  ██║"
+ui_print "╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ╚══════╝╚═╝  ╚═╝"
+ui_print " "
+ui_print "          N E T H U N T E R   K E R N E L"
+ui_print " "
+ui_print "          by Billumia"
+ui_print "          OnePlus 7T Pro (hotdog)"
+ui_print " "
+
 dump_boot
 write_boot
 
