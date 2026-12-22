@@ -1517,6 +1517,7 @@ mkdir -p "$PACK/backend" "$PACK/modules/manual" "$PACK/modules/auto"
 : > "$PACK/modules.tsv.new"
 while read -r name; do
   [ -z "$name" ] && continue
+  [ "$name" = "gspca_main.ko" ] && continue # vendor_dlkm copy ships only in kernel zip
   if [ -f "$MODSTAGE/$name" ]; then
     cp "$MODSTAGE/$name" "$PACK/backend/$name"
     ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
@@ -1526,6 +1527,8 @@ while read -r name; do
 done < "$SCRIPT_DIR/backend-list.txt"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
+  [ "$name" = "qca_cld3_wlan.ko" ] && continue # vendor_dlkm copy ships only in kernel zip
+  [ "$name" = "gspca_main.ko" ] && continue
   [ -f "$PACK/backend/$name" ] && continue
   cp "$ko" "$PACK/modules/manual/$name"
   _n="${name%.ko}"; _n="${_n//-/_}"
@@ -1533,14 +1536,15 @@ for ko in "$MODSTAGE"/*.ko; do
 done
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
-MODCOUNT=$(find "$MODSTAGE" -name "*.ko" | wc -l)
+MODCOUNT=$(wc -l < "$PACK/modules.tsv")
 # deps.tsv regenerated fresh from each .ko modinfo (auto-dependency base)
-python3 - "$MODSTAGE" "$PACK/deps.tsv" <<'PYEOF'
+python3 - "$MODSTAGE" "$PACK/deps.tsv" "$PACK/modules.tsv" <<'PYEOF'
 import os, re, sys
-stage, out = sys.argv[1], sys.argv[2]
+stage, out, tsv = sys.argv[1], sys.argv[2], sys.argv[3]
+included=set(l.split('\t')[2].strip() for l in open(tsv) if l.strip())
 rows=[]
 for fn in sorted(os.listdir(stage)):
-    if not fn.endswith('.ko'): continue
+    if not fn.endswith('.ko') or fn not in included: continue
     data=open(os.path.join(stage,fn),'rb').read()
     m=re.findall(rb'depends=([A-Za-z0-9_,\-]*)\x00', data)
     deps=m[-1].decode() if m else ''
@@ -1562,6 +1566,9 @@ grep -q '/dev/block/mapper/vendor_dlkm' "$AK3/anykernel.sh" || die "AK3 vendor m
 grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
 grep -q 'N E T H U N T E R   M O D U L E S' "$PACK/customize.sh" || die "modules banner line missing"
 [ -f "$PACK/unload-manual.sh" ] || die "unload-manual.sh missing from module zip"
+[ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "vendor driver duplicate in module zip"
+[ ! -e "$PACK/backend/gspca_main.ko" ] || die "vendor driver duplicate in module zip"
+[ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip vdlkm"
 echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
 sed -i "s/^version=.*/version=1.1/; s/^versionCode=.*/versionCode=2/" "$PACK/module.prop"
 sed -i "s/^description=.*/description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) crDroid Android 16 - auto-build set ($MODCOUNT modules)/" "$PACK/module.prop"
