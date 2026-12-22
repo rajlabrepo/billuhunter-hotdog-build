@@ -3,6 +3,9 @@ name: Build BilluHunter NetHunter hotdog
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     # Ubuntu 24.04 is required: the pinned toolchain packages are the
@@ -30,6 +33,10 @@ jobs:
       - name: Build kernel (auto-build script)
         env:
           BOOT_BASE: ${{ github.workspace }}/boot-base.img
+          # Lets build-all.sh download the pinned toolchain bundle from
+          # this repo's draft release via the API (drafts are not
+          # public). Read-only contents permission above is enough.
+          GH_TOKEN: ${{ github.token }}
         run: |
           bash build-all.sh 2>&1 | tee build-github.log
 

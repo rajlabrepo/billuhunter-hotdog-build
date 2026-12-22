@@ -232,6 +232,60 @@ tc_exact() { # true only if $TC holds the exact pinned versions
 preflight
 preflight_env
 
+fetch_toolchain_bundle() {
+  # Preferred source: the pinned .deb set stored as a bundle in our own
+  # GitHub DRAFT release (tag toolchain-clang18-gcc13). Ubuntu pool file
+  # names change over time (2026-12-22: 6 of 28 packages 404'd), the
+  # draft asset never moves. Draft assets are not public: download goes
+  # through the GitHub API with GH_TOKEN/GITHUB_TOKEN (present in
+  # GitHub Actions; locally export GH_TOKEN to use this path). Any
+  # failure here falls back to the Ubuntu pool download below - the
+  # per-package SHA256 checks and the exact-version gate run either way.
+  local debdir="$1"
+  local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  local repo="${TOOLCHAIN_BUNDLE_REPO:-rajlabrepo/billuhunter-hotdog-build}"
+  local tag="toolchain-clang18-gcc13"
+  local asset="toolchain-clang18-gcc13-debs.tar"
+  local bundle_sha="2f2793742c7d1d51af33b106005d70b29cbd33ab5ec5380b0c0e31df58bde3f7"
+  local bundle="$WORK/$asset"
+  if [ -f "$bundle" ] && echo "$bundle_sha  $bundle" | sha256sum -c - >/dev/null 2>&1; then
+    say "toolchain bundle already present and SHA256-verified: $asset"
+  else
+    [ -n "$token" ] || { note "no GH_TOKEN/GITHUB_TOKEN - toolchain bundle (draft) skipped, using Ubuntu pool"; return 1; }
+    command -v python3 >/dev/null || { note "python3 missing - toolchain bundle skipped, using Ubuntu pool"; return 1; }
+    say "downloading pinned toolchain bundle from GitHub draft release $tag"
+    local asset_id
+    asset_id=$(curl -fsSL --connect-timeout 30 \
+      -H "Authorization: Bearer $token" \
+      -H "Accept: application/vnd.github+json" \
+      "https://api.github.com/repos/$repo/releases?per_page=100" \
+      | python3 -c '
+import json, sys
+tag, asset = sys.argv[1], sys.argv[2]
+for rel in json.load(sys.stdin):
+    if rel.get("tag_name") == tag:
+        for a in rel.get("assets", []):
+            if a.get("name") == asset:
+                print(a["id"]); raise SystemExit
+raise SystemExit(1)
+' "$tag" "$asset") || { note "toolchain bundle asset not found via API - using Ubuntu pool"; return 1; }
+    curl -fL --retry 3 --connect-timeout 30 \
+      -H "Authorization: Bearer $token" \
+      -H "Accept: application/octet-stream" \
+      -o "$bundle.part" \
+      "https://api.github.com/repos/$repo/releases/assets/$asset_id" \
+      || { note "toolchain bundle download failed - using Ubuntu pool"; rm -f "$bundle.part"; return 1; }
+    mv "$bundle.part" "$bundle"
+    echo "$bundle_sha  $bundle" | sha256sum -c - >/dev/null \
+      || { note "toolchain bundle SHA256 mismatch - discarding, using Ubuntu pool"; rm -f "$bundle"; return 1; }
+    say "toolchain bundle SHA256 verified: $asset"
+  fi
+  tar --wildcards --no-same-owner -xf "$bundle" -C "$debdir" '*.deb' \
+    || { note "toolchain bundle extract failed - using Ubuntu pool"; return 1; }
+  say "toolchain bundle extracted: $(ls "$debdir"/*.deb 2>/dev/null | wc -l) packages in $debdir"
+  return 0
+}
+
 fetch_pinned_toolchain() {
   # Download the exact pinned Ubuntu 24.04 (noble) .deb packages
   # directly and extract them into $TC. Direct file download is
@@ -244,7 +298,11 @@ fetch_pinned_toolchain() {
   command -v curl >/dev/null || die "pinned toolchain missing and curl not found to download it"
   command -v dpkg-deb >/dev/null || die "pinned toolchain missing and dpkg-deb not found to extract it"
   mkdir -p "$debdir" "$TC"
-  say "pinned toolchain not found at $TC - downloading exact Ubuntu 24.04 packages"
+  say "pinned toolchain not found at $TC - fetching exact pinned packages"
+  # Draft bundle first; the per-package loop below then only verifies
+  # SHA256 of the bundled files. On any bundle failure the loop
+  # downloads the same pinned files from the Ubuntu pool instead.
+  fetch_toolchain_bundle "$debdir" || true
   local base="https://archive.ubuntu.com/ubuntu"
   local entry file sha n=0 total=28
   entry="pool/main/b/binutils/binutils-aarch64-linux-gnu_2.42-4ubuntu2.12_amd64.deb 422e040beeb38c2f1dd6beaa0b22eed85e16aa7b2fe85d81961a04f1c3f0451c"
@@ -867,20 +925,67 @@ else
   cp -a "$KSUN17/fs/susfs.c" "$KSRC/fs/susfs.c"
   cp -a "$KSUN17/include/linux/susfs.h" "$KSRC/include/linux/susfs.h"
   [ -f "$KSUN17/include/linux/susfs_def.h" ] && cp -a "$KSUN17/include/linux/susfs_def.h" "$KSRC/include/linux/susfs_def.h"
-  # Integration diffs: every file whose 16.0 -> 17.0 diff touches SuSFS,
-  # excluding the wholesale copies above and the KSU driver dir itself.
+  # Integration diffs: every file whose pinned-commit -> 17.0 diff
+  # touches SuSFS/KernelSU, excluding the wholesale copies above and
+  # the KSU driver dir itself. The diff base MUST be the pinned commit
+  # (the tree being patched), not the 16.0 branch tip: current 16.0
+  # already carries the same SuSFS v2.4.0 stack as 17.0, so a
+  # 16.0 -> 17.0 diff finds zero integration files - and an empty file
+  # list made git diff emit the WHOLE branch diff, which then failed
+  # to apply on the pinned tree (2026-12-22, strcmp.S). The grep also
+  # covers KSU-only integration (drivers/Kconfig, drivers/Makefile,
+  # drivers/input/input.c, fs/read_write.c) that never mentions susfs.
   PORT_FILES="$WORK/port-files.txt"; : > "$PORT_FILES"
-  git -C "$KSRC" diff --name-only "$KERNEL_BRANCH" ksun17 > "$WORK/branch-diff-files.txt"
+  git -C "$KSRC" diff --name-only "$KERNEL_COMMIT" ksun17 > "$WORK/branch-diff-files.txt"
   while read -r f; do
     case "$f" in
       drivers/kernelsu/*|fs/susfs.c|include/linux/susfs.h|include/linux/susfs_def.h) continue ;;
     esac
-    if git -C "$KSRC" diff "$KERNEL_BRANCH" ksun17 -- "$f" | grep -qi "susfs"; then
+    if git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- "$f" | grep -qiE "susfs|kernelsu|ksu_"; then
       echo "$f" >> "$PORT_FILES"
     fi
   done < "$WORK/branch-diff-files.txt"
   echo "integration files: $(wc -l < "$PORT_FILES")"
-  git -C "$KSRC" diff "$KERNEL_BRANCH" ksun17 -- $(cat "$PORT_FILES") > "$WORK/port.patch"
+  [ -s "$PORT_FILES" ] || die "SuSFS port: zero integration files found - refusing to apply an unfiltered branch diff (see GAPS.md)"
+  git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- $(cat "$PORT_FILES") > "$WORK/port-full.patch"
+  # Keep only the hunks that carry the SuSFS/KernelSU integration.
+  # Whole-file diffs would also drag in unrelated donor-branch drift
+  # since the pinned commit (e.g. defconfig HZ_300 -> HZ_100, proc
+  # reclaim rework) and silently move the kernel away from BUILD-11.
+  python3 - "$WORK/port-full.patch" "$WORK/port.patch" <<'PYEOF'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+kw = re.compile(r'susfs|kernelsu|ksu_', re.I)
+hdr = re.compile(r'@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)')
+files, cur = [], None
+for line in open(src).read().splitlines():
+    if line.startswith('diff --git'):
+        cur = {'head': [line], 'hunks': []}; files.append(cur)
+    elif cur is not None and not cur['hunks'] and not line.startswith('@@'):
+        cur['head'].append(line)
+    elif line.startswith('@@'):
+        cur['hunks'].append([line])
+    elif cur is not None and cur['hunks']:
+        cur['hunks'][-1].append(line)
+out, kept, dropped = [], 0, 0
+for f in files:
+    body, offset = [], 0
+    for h in f['hunks']:
+        m = hdr.match(h[0]); old_start = int(m.group(1))
+        if not kw.search('\n'.join(h[1:])):
+            dropped += 1; continue
+        kept += 1
+        old_n = sum(1 for l in h[1:] if l[:1] in ' -')
+        new_n = sum(1 for l in h[1:] if l[:1] in ' +')
+        body.append('@@ -%d,%d +%d,%d @@%s' % (old_start, old_n,
+                    old_start + offset, new_n, m.group(5)))
+        body.extend(h[1:])
+        offset += new_n - old_n
+    if body:
+        out.extend(f['head']); out.extend(body)
+open(dst, 'w').write('\n'.join(out) + '\n')
+print('port patch hunks: kept %d integration, dropped %d drift' % (kept, dropped))
+PYEOF
   git -C "$KSRC" apply --whitespace=nowarn "$WORK/port.patch" || die "SuSFS port patch rejected - manual port needed (see GAPS.md)"
 fi
 # Build 3 record: the KernelSU-Next manager must report 3.4.2. The tag
