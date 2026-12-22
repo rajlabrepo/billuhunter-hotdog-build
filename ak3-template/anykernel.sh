@@ -34,18 +34,24 @@ ui_print " "
 ui_print "Updating vendor_dlkm modules..."
 SLOT=$(getprop ro.boot.slot_suffix)
 VDLKM=""
-for p in /dev/block/by-name/vendor_dlkm$SLOT /dev/block/by-name/vendor_dlkm /dev/block/bootdevice/by-name/vendor_dlkm$SLOT; do
+for p in /dev/block/mapper/vendor_dlkm$SLOT /dev/block/by-name/vendor_dlkm$SLOT /dev/block/by-name/vendor_dlkm /dev/block/bootdevice/by-name/vendor_dlkm$SLOT; do
   [ -e "$p" ] && VDLKM=$p && break
 done
 if [ -n "$VDLKM" ]; then
+  ui_print "vendor_dlkm found: $VDLKM"
   mkdir -p /tmp/vdlkm
   if mount -o rw $VDLKM /tmp/vdlkm 2>/dev/null || mount $VDLKM /tmp/vdlkm 2>/dev/null; then
+    mount -o remount,rw /tmp/vdlkm 2>/dev/null
     cp -f $AKHOME/vdlkm/qca_cld3_wlan.ko /tmp/vdlkm/lib/modules/qca_cld3_wlan.ko
     cp -f $AKHOME/vdlkm/gspca_main.ko /tmp/vdlkm/lib/modules/gspca_main.ko
     chmod 644 /tmp/vdlkm/lib/modules/qca_cld3_wlan.ko /tmp/vdlkm/lib/modules/gspca_main.ko
+    if cmp -s $AKHOME/vdlkm/qca_cld3_wlan.ko /tmp/vdlkm/lib/modules/qca_cld3_wlan.ko; then
+      ui_print "Modules updated OK (verified)."
+    else
+      ui_print "WARNING: module copy verify FAILED - WiFi module NOT updated!"
+    fi
     sync
     umount /tmp/vdlkm
-    ui_print "Modules updated OK."
   else
     ui_print "WARNING: could not mount vendor_dlkm - WiFi module NOT updated!"
     ui_print "Flash vendor_dlkm.img via fastboot instead."
