@@ -19,10 +19,10 @@ supported.patchlevels=
 supported.vendorpatchlevels=
 '; }
 
-block=/dev/block/by-name/boot
-is_slot_device=1
-ramdisk_compression=auto
-patch_vbmeta_flag=auto
+BLOCK=boot
+IS_SLOT_DEVICE=1
+RAMDISK_COMPRESSION=auto
+PATCH_VBMETA_FLAG=auto
 
 . tools/ak3-core.sh
 
