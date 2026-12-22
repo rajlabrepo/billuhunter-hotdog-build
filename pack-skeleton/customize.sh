@@ -13,7 +13,7 @@ ui_print "██╔══██║██║   ██║██║╚██╗█�
 ui_print "██║  ██║╚██████╔╝██║ ╚████║   ██║   ███████╗██║  ██║"
 ui_print "╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ╚══════╝╚═╝  ╚═╝"
 ui_print " "
-ui_print "          K E R N E L   M O D U L E S"
+ui_print "          N E T H U N T E R   M O D U L E S"
 ui_print " "
 ui_print "          by Billumia"
 ui_print "          OnePlus 7T Pro (hotdog)"

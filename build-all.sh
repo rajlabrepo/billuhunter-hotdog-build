@@ -128,6 +128,8 @@ stage() {
   say ""
   say "============================================================"
   say "== STAGE: $*"
+  say "###STAGE $num/12 $*###"
+  printf "%s\n" "$*" > "$WORK/stage.txt" 2>/dev/null || true
   say "== Progress: ~$pct% (estimate) - stage $num of 12, elapsed ${elapsed}m, remaining ~${remain}m (estimate)"
   say "============================================================"
 }
@@ -1211,6 +1213,7 @@ kmake vendor/sm8150-perf_defconfig
 "$KSRC/scripts/config" --file "$KOUT/.config" \
   --enable LTO_NONE --disable THINLTO --disable LTO_CLANG \
   --disable SHADOW_CALL_STACK --enable ROP_PROTECTION_NONE || true
+"$KSRC/scripts/config" --file "$KOUT/.config" --disable LOCALVERSION_AUTO || true
 kmake olddefconfig
 # Assert the parity settings survived olddefconfig; a silent revert
 # would rebuild the crashing combination, so stop the build instead.
@@ -1219,6 +1222,7 @@ grep -q '^CONFIG_LTO_NONE=y' "$KOUT/.config" \
 if grep -qE '^CONFIG_(THINLTO|LTO_CLANG|SHADOW_CALL_STACK)=y' "$KOUT/.config"; then
   die "ThinLTO/SCS still enabled in final .config - refusing to build"
 fi
+if grep -q "^CONFIG_LOCALVERSION_AUTO=y" "$KOUT/.config"; then die "LOCALVERSION_AUTO still on - kernel version would carry -dirty"; fi
 echo "config parity verified: LTO_NONE=y, ThinLTO off, Shadow Call Stack off"
 grep -E "^CONFIG_KSU=|^CONFIG_KSU_SUSFS=|^CONFIG_TCP_CONG_BBR2=|^CONFIG_R8188EU=" "$KOUT/.config" || true
 echo "config ready: $(grep -c '^CONFIG_' "$KOUT/.config") symbols"
@@ -1243,6 +1247,7 @@ else
   printf '%s\n%s\n' "$CFG_HASH" "$SRC_HASH" > "$CKPT"
   echo "Stage 6 checkpoint saved"
 fi
+if [ -f "$KOUT/include/generated/utsrelease.h" ]; then grep UTS_RELEASE "$KOUT/include/generated/utsrelease.h"; grep -q dirty "$KOUT/include/generated/utsrelease.h" && die "kernel release still carries -dirty"; fi
 cp "$KOUT/arch/arm64/boot/Image" "$RAW/Image"
 [ -f "$KOUT/arch/arm64/boot/dtbo.img" ] && cp "$KOUT/arch/arm64/boot/dtbo.img" "$RAW/dtbo.img" || true
 find "$KOUT/arch/arm64/boot/dts" -name "*.dtb" -exec cp {} "$RAW/" \; 2>/dev/null || true
@@ -1514,20 +1519,51 @@ while read -r name; do
   [ -z "$name" ] && continue
   if [ -f "$MODSTAGE/$name" ]; then
     cp "$MODSTAGE/$name" "$PACK/backend/$name"
-    ln -sf "../backend/$name" "$PACK/modules/auto/$name"
-    echo -e "${name%.ko}\tauto\t$name" >> "$PACK/modules.tsv.new"
+    ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
+    _n="${name%.ko}"; _n="${_n//-/_}"
+    echo -e "$_n\tauto\t$name" >> "$PACK/modules.tsv.new"
   fi
 done < "$SCRIPT_DIR/backend-list.txt"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
   [ -f "$PACK/backend/$name" ] && continue
   cp "$ko" "$PACK/modules/manual/$name"
-  echo -e "${name%.ko}\tmanual\t$name" >> "$PACK/modules.tsv.new"
+  _n="${name%.ko}"; _n="${_n//-/_}"
+  echo -e "$_n\tmanual\t$name" >> "$PACK/modules.tsv.new"
 done
 sort -o "$PACK/modules.tsv.new" "$PACK/modules.tsv.new"
 mv "$PACK/modules.tsv.new" "$PACK/modules.tsv"
 MODCOUNT=$(find "$MODSTAGE" -name "*.ko" | wc -l)
-sed -i "s/^version=.*/version=1.0/; s/^versionCode=.*/versionCode=1/" "$PACK/module.prop"
+# deps.tsv regenerated fresh from each .ko modinfo (auto-dependency base)
+python3 - "$MODSTAGE" "$PACK/deps.tsv" <<'PYEOF'
+import os, re, sys
+stage, out = sys.argv[1], sys.argv[2]
+rows=[]
+for fn in sorted(os.listdir(stage)):
+    if not fn.endswith('.ko'): continue
+    data=open(os.path.join(stage,fn),'rb').read()
+    m=re.findall(rb'depends=([A-Za-z0-9_,\-]*)\x00', data)
+    deps=m[-1].decode() if m else ''
+    deps=','.join(d.replace('-','_') for d in deps.split(',') if d)
+    rows.append((fn[:-3].replace('-','_'), deps))
+rows.sort()
+with open(out,'w') as f:
+    for n,d in rows: f.write(n+"\t"+d+"\n")
+print("deps.tsv regenerated:", len(rows), "modules")
+PYEOF
+# Packaging asserts: broken symlink / hyphen tsv / deps count / banner / AK3
+for l in "$PACK"/modules/auto/*.ko; do [ -e "$l" ] || die "broken auto symlink: $l -> $(readlink "$l")"; done
+awk -F'\t' '$1 ~ /-/ {bad=1} END {exit bad}' "$PACK/modules.tsv" || die "modules.tsv has hyphen names loader cannot find"
+[ "$(wc -l < "$PACK/deps.tsv")" = "$MODCOUNT" ] || die "deps.tsv count mismatch vs modules"
+[ "$(wc -l < "$PACK/modules.tsv")" = "$MODCOUNT" ] || die "modules.tsv count mismatch vs modules"
+grep -q '^BLOCK=boot' "$AK3/anykernel.sh" || die "AK3 BLOCK uppercase missing"
+grep -q '^IS_SLOT_DEVICE=1' "$AK3/anykernel.sh" || die "AK3 IS_SLOT_DEVICE uppercase missing"
+grep -q '/dev/block/mapper/vendor_dlkm' "$AK3/anykernel.sh" || die "AK3 vendor mapper path missing"
+grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
+grep -q 'N E T H U N T E R   M O D U L E S' "$PACK/customize.sh" || die "modules banner line missing"
+[ -f "$PACK/unload-manual.sh" ] || die "unload-manual.sh missing from module zip"
+echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
+sed -i "s/^version=.*/version=1.1/; s/^versionCode=.*/versionCode=2/" "$PACK/module.prop"
 sed -i "s/^description=.*/description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) crDroid Android 16 - auto-build set ($MODCOUNT modules)/" "$PACK/module.prop"
 run_live "module zip packaging" bash -c "cd '$PACK' && zip -r -q -1 -y '$DIST/BilluHunter-NetHunter-Modules-hotdog.zip' ."
 echo "Magisk module zip done: $MODCOUNT modules"
