@@ -78,6 +78,11 @@ LOG="$LOGDIR/build-$(date +%Y%m%d-%H%M%S).log"
 
 KERNEL_REPO="https://github.com/crdroidandroid/android_kernel_oneplus_sm8150"
 KERNEL_BRANCH="16.0"
+# Pinned source commit: the exact tree BUILD-11 (the proven working
+# kernel) and the stock boot base were built from. Branch HEAD moves;
+# the 2026-12-12 GitHub build cloned a newer HEAD and the resulting
+# boot image crashed into Qualcomm 900E on test-boot (2026-12-22).
+KERNEL_COMMIT="2d7410f63551fc1e8c0aa782e9cefe8d62011dd8"
 KSUN_BRANCH="17.0"
 
 mkdir -p "$WORK" "$DIST" "$RAW" "$MODSTAGE" "$EXT" "$LOGDIR"
@@ -826,9 +831,22 @@ if [ -d "$KSRC/.git" ] && ! git -C "$KSRC" rev-parse -q --verify HEAD >/dev/null
 fi
 if [ ! -d "$KSRC/.git" ]; then
   run_live "kernel source clone" git clone --progress --depth=1 --single-branch -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$KSRC"
+  # Pin to the proven BUILD-11 commit (branch HEAD moves and the
+  # unpinned 2026-12-12 build crashed on test-boot). The branch ref
+  # stays available for the Stage 2 port diff.
+  run_live "kernel source pinned commit fetch" git -C "$KSRC" fetch --progress --depth=1 origin "$KERNEL_COMMIT"
+  git -C "$KSRC" checkout -q "$KERNEL_COMMIT" \
+    || die "pinned kernel commit $KERNEL_COMMIT checkout failed"
 else
   echo "source already cloned - reusing"
+  if ! grep -q 'SUSFS_VERSION "v2.4.0"' "$KSRC/include/linux/susfs.h" 2>/dev/null \
+     && [ "$(git -C "$KSRC" rev-parse HEAD)" != "$KERNEL_COMMIT" ]; then
+    run_live "kernel source pinned commit fetch" git -C "$KSRC" fetch --progress --depth=1 origin "$KERNEL_COMMIT"
+    git -C "$KSRC" checkout -q "$KERNEL_COMMIT" \
+      || die "pinned kernel commit $KERNEL_COMMIT checkout failed (dirty tree?)"
+  fi
 fi
+echo "kernel source commit: $(git -C "$KSRC" rev-parse HEAD) (pinned: $KERNEL_COMMIT)"
 git -C "$KSRC" log --oneline -1
 
 # ------------------------------------------------- KernelSU-Next + SuSFS port
@@ -988,6 +1006,23 @@ if [ -d "$RTW" ]; then
   echo "rtl8188eu staging compat fixes applied"
 fi
 
+# QCACLD undefined symbol fix: wlan.ko references get_task_cred, but
+# kernel/cred.c never exports it, so modpost warns "get_task_cred
+# undefined" and the module cannot load. Export it (idempotent).
+CRED="$KSRC/kernel/cred.c"
+if [ -f "$CRED" ] && ! grep -q "EXPORT_SYMBOL(get_task_cred)" "$CRED"; then
+  python3 - "$CRED" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = "\treturn cred;\n}\n\n/*\n * Allocate blank credentials"
+new = "\treturn cred;\n}\nEXPORT_SYMBOL(get_task_cred);\n\n/*\n * Allocate blank credentials"
+assert old in s, "get_task_cred anchor not found in kernel/cred.c"
+open(p, 'w').write(s.replace(old, new, 1))
+PYEOF
+  echo "get_task_cred export added for QCACLD wlan.ko"
+fi
+
 # ThinLTO cache: the top-level Makefile passes
 # --thinlto-cache-dir=.thinlto-cache, and the cache grew to 9.7 GB during
 # Stage 6 (attempt 16, 2026-12-10 01:43 IST) until the workspace hit the
@@ -1016,7 +1051,23 @@ kmake vendor/sm8150-perf_defconfig
   "$SCRIPT_DIR/nethunter-full.config" >/dev/null
 "$KSRC/scripts/config" --file "$KOUT/.config" \
   --set-str MODULE_SIG_KEY "$WORK/keys/signing_key.pem" || true
+# BUILD-11 config parity (crash fix, 2026-12-22): the defconfig enables
+# ThinLTO + Shadow Call Stack. Stock crDroid boots with those ON, but
+# stock is built with clang 21; this script pins clang 18.1.3, and the
+# clang18+ThinLTO+SCS build crashed into 900E on test-boot. BUILD-11
+# (proven) has LTO_NONE and SCS off - force the same here.
+"$KSRC/scripts/config" --file "$KOUT/.config" \
+  --enable LTO_NONE --disable THINLTO --disable LTO_CLANG \
+  --disable SHADOW_CALL_STACK --enable ROP_PROTECTION_NONE || true
 kmake olddefconfig
+# Assert the parity settings survived olddefconfig; a silent revert
+# would rebuild the crashing combination, so stop the build instead.
+grep -q '^CONFIG_LTO_NONE=y' "$KOUT/.config" \
+  || die "CONFIG_LTO_NONE not set in final .config - refusing to build"
+if grep -qE '^CONFIG_(THINLTO|LTO_CLANG|SHADOW_CALL_STACK)=y' "$KOUT/.config"; then
+  die "ThinLTO/SCS still enabled in final .config - refusing to build"
+fi
+echo "config parity verified: LTO_NONE=y, ThinLTO off, Shadow Call Stack off"
 grep -E "^CONFIG_KSU=|^CONFIG_KSU_SUSFS=|^CONFIG_TCP_CONG_BBR2=|^CONFIG_R8188EU=" "$KOUT/.config" || true
 echo "config ready: $(grep -c '^CONFIG_' "$KOUT/.config") symbols"
 
@@ -1344,7 +1395,7 @@ data = open(src, 'rb').read()
 assert data[:8] == b'ANDROID!', "base image is not an Android boot image"
 (kernel_size, kernel_addr, ramdisk_size, ramdisk_addr, second_size, second_addr,
  tags_addr, page_size, header_ver, os_version) = struct.unpack('<10I', data[8:48])
-name = data[48:64]; cmdline = data[64:512]; ident = data[512:544]
+name = data[48:64]; cmdline = data[64:576]
 extra_cmdline = data[608:1632]
 recovery_dtbo_size, recovery_dtbo_offset, header_size = 0, 0, 1648
 dtb_size, dtb_addr = 0, 0
@@ -1371,17 +1422,18 @@ new_id = h.digest() + b'\x00' * 12
 hdr = struct.pack('<8s10I', b'ANDROID!', len(new_kernel), kernel_addr,
                   ramdisk_size, ramdisk_addr, second_size, second_addr,
                   tags_addr, page_size, header_ver, os_version)
-# Header v2 layout: id ends at 544, extra_cmdline starts at 608.
-# The 64-byte gap MUST be written, otherwise every field after it
-# (recovery_dtbo, dtb_size, dtb_addr) lands 64 bytes early and the
-# bootloader reads dtb_size=0 - the image then does not boot at all
-# (found 2026-12-12: Kali-built boot image froze the phone).
-hdr += name + cmdline + new_id + b'\x00' * 64 + extra_cmdline
+# Header v2 layout: name 48:64, cmdline 64:576 (512 bytes),
+# id 576:608, extra_cmdline 608:1632. The cmdline slice must be the
+# full 512 bytes - taking only 448 (64:512) shifted the id field
+# 64 bytes early and left the real id slot zeroed (found 2026-12-22).
+hdr += name + cmdline + new_id + extra_cmdline
 assert len(hdr) == 1632, len(hdr)
 if header_ver >= 1:
     hdr += struct.pack('<IQI', recovery_dtbo_size,
-                       page_size + pages(len(new_kernel))*page_size +
-                       pages(ramdisk_size)*page_size + pages(second_size)*page_size,
+                       (page_size + pages(len(new_kernel))*page_size +
+                        pages(ramdisk_size)*page_size +
+                        pages(second_size)*page_size)
+                       if recovery_dtbo_size else 0,
                        header_size)
 if header_ver >= 2:
     hdr += struct.pack('<IQ', dtb_size, dtb_addr)
@@ -1405,6 +1457,8 @@ if header_ver >= 2:
     assert (c_dtb_size, c_dtb_addr) == (dtb_size, dtb_addr), \
         ("dtb header mismatch", c_dtb_size, dtb_size)
     assert dtb_size > 0, "base image has no DTB - refusing to ship"
+assert chk[576:608] == new_id, "id field mismatch at 576:608"
+assert chk[64:576] == cmdline, "cmdline field mismatch at 64:576"
 print("boot image written + header verified:", dst,
       "dtb_size:", dtb_size)
 PYEOF
