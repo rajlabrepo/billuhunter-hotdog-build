@@ -941,11 +941,18 @@ else
     case "$f" in
       drivers/kernelsu/*|fs/susfs.c|include/linux/susfs.h|include/linux/susfs_def.h) continue ;;
     esac
-    if git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- "$f" | grep -qiE "susfs|kernelsu|ksu_"; then
+    # Do NOT pipe git diff into grep -q: grep exits on first match,
+    # git dies with SIGPIPE, and pipefail then reports failure, so a
+    # large-diff integration file (fs/namei.c) is silently dropped
+    # depending on timing (run 51060569053: 25 files, filename_lookup
+    # de-staticise hunk never reached the filter). Diff to a file first.
+    git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- "$f" > "$WORK/one-file.patch"
+    if grep -qiE "susfs|kernelsu|ksu_" "$WORK/one-file.patch"; then
       echo "$f" >> "$PORT_FILES"
     fi
   done < "$WORK/branch-diff-files.txt"
   echo "integration files: $(wc -l < "$PORT_FILES")"
+  cat "$PORT_FILES"
   [ -s "$PORT_FILES" ] || die "SuSFS port: zero integration files found - refusing to apply an unfiltered branch diff (see GAPS.md)"
   git -C "$KSRC" diff "$KERNEL_COMMIT" ksun17 -- $(cat "$PORT_FILES") > "$WORK/port-full.patch"
   # Keep only the hunks that carry the SuSFS/KernelSU integration.
@@ -1028,6 +1035,12 @@ grep -m1 "SUSFS_VERSION" "$KSRC/include/linux/susfs.h" || die "SuSFS header miss
 # SuSFS callers in fs/open.c + fs/stat.c need the global definition;
 # a static one here means the de-staticise hunk was filtered out and
 # vmlinux link will fail with undefined symbol filename_lookup.
+# Belt and braces: apply the de-staticise directly if still static
+# (donor change is exactly this one-word removal), then assert.
+if grep -q "^static int filename_lookup(" "$KSRC/fs/namei.c"; then
+  sed -i 's/^static int filename_lookup(/int filename_lookup(/' "$KSRC/fs/namei.c"
+  echo "filename_lookup de-staticised directly in fs/namei.c"
+fi
 grep -q "^int filename_lookup(" "$KSRC/fs/namei.c" \
   || die "filename_lookup is not global in fs/namei.c after SuSFS port - de-staticise hunk missing"
 echo "filename_lookup global definition verified in fs/namei.c"
