@@ -1214,6 +1214,8 @@ kmake vendor/sm8150-perf_defconfig
   --enable LTO_NONE --disable THINLTO --disable LTO_CLANG \
   --disable SHADOW_CALL_STACK --enable ROP_PROTECTION_NONE || true
 "$KSRC/scripts/config" --file "$KOUT/.config" --disable LOCALVERSION_AUTO || true
+# Sir order 2026-12-23: name visible in version line (Settings About)
+"$KSRC/scripts/config" --file "$KOUT/.config" --set-str LOCALVERSION "-perf-BilluHunter" || true
 kmake olddefconfig
 # Assert the parity settings survived olddefconfig; a silent revert
 # would rebuild the crashing combination, so stop the build instead.
@@ -1223,6 +1225,7 @@ if grep -qE '^CONFIG_(THINLTO|LTO_CLANG|SHADOW_CALL_STACK)=y' "$KOUT/.config"; t
   die "ThinLTO/SCS still enabled in final .config - refusing to build"
 fi
 if grep -q "^CONFIG_LOCALVERSION_AUTO=y" "$KOUT/.config"; then die "LOCALVERSION_AUTO still on - kernel version would carry -dirty"; fi
+grep -q '^CONFIG_LOCALVERSION="-perf-BilluHunter"' "$KOUT/.config" || die "LOCALVERSION name missing - Sir name would not show in version line"
 echo "config parity verified: LTO_NONE=y, ThinLTO off, Shadow Call Stack off"
 grep -E "^CONFIG_KSU=|^CONFIG_KSU_SUSFS=|^CONFIG_TCP_CONG_BBR2=|^CONFIG_R8188EU=" "$KOUT/.config" || true
 echo "config ready: $(grep -c '^CONFIG_' "$KOUT/.config") symbols"
@@ -1568,11 +1571,14 @@ grep -q 'B I L L U H U N T E R' "$PACK/customize.sh" || die "modules banner name
 grep -q 'N E T H U N T E R   K E R N E L' "$AK3/anykernel.sh" || die "kernel banner line missing"
 grep -q 'N E T H U N T E R   M O D U L E S' "$PACK/customize.sh" || die "modules banner line missing"
 [ -f "$PACK/unload-manual.sh" ] || die "unload-manual.sh missing from module zip"
+grep -q 'BH-FW-REFRESH' "$PACK/service.sh" || die "firmware mirror refresh missing in service.sh"
+grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix missing"
+grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
 [ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "vendor driver duplicate in module zip"
 [ ! -e "$PACK/backend/gspca_main.ko" ] || die "vendor driver duplicate in module zip"
 [ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip vdlkm"
 echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
-sed -i "s/^version=.*/version=1.1/; s/^versionCode=.*/versionCode=2/" "$PACK/module.prop"
+sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
 sed -i "s/^description=.*/description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) crDroid Android 16 - auto-build set ($MODCOUNT modules)/" "$PACK/module.prop"
 run_live "module zip packaging" bash -c "cd '$PACK' && zip -r -q -1 -y '$DIST/BilluHunter-NetHunter-Modules-hotdog.zip' ."
 echo "Magisk module zip done: $MODCOUNT modules"

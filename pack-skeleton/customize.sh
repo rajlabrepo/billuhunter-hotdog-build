@@ -41,8 +41,8 @@ NROOT=0
 FWKEPT=0
 FWSKIP=0
 if [ -n "$MODPATH" ] && [ -d "$MODPATH/modules" ]; then
-  ui_print "== Kernel modules (auto): $(find "$MODPATH/modules/auto" -type f 2>/dev/null | wc -l) files =="
-  for f in $(find "$MODPATH/modules/auto" -type f 2>/dev/null | sort); do
+  ui_print "== Kernel modules (auto): $(find "$MODPATH/modules/auto" \( -type f -o -type l \) 2>/dev/null | wc -l) files =="
+  for f in $(find "$MODPATH/modules/auto" \( -type f -o -type l \) 2>/dev/null | sort); do
     ui_print "- Installing: ${f#$MODPATH/}"
     NAUTO=$((NAUTO+1))
   done
@@ -333,13 +333,13 @@ for bk in $BKSCRIPTS/bootkali $BKSCRIPTS/bootkali_init; do
 # copies). The guard checks twice.
 ( M=/data/local/nhsystem/kali-arm64
   [ -d $M/dev ] || M=/data/local/nhsystem
-  grep -q " $M/dev/bus/usb " /proc/self/mountinfo 2>/dev/null && exit 0
+  awk -v p="$M/dev/bus/usb" '$4=="/bus/usb" && $5==p {f=1} END{exit !f}' /proc/self/mountinfo 2>/dev/null && exit 0
   i=0
   while [ $i -lt 20 ]; do
     grep -q " $M/dev " /proc/self/mountinfo 2>/dev/null && break
     i=$((i+1)); sleep 2
   done
-  grep -q " $M/dev/bus/usb " /proc/self/mountinfo 2>/dev/null && exit 0
+  awk -v p="$M/dev/bus/usb" '$4=="/bus/usb" && $5==p {f=1} END{exit !f}' /proc/self/mountinfo 2>/dev/null && exit 0
   mkdir -p $M/dev/bus/usb 2>/dev/null
   mount -o bind /dev/bus/usb $M/dev/bus/usb 2>/dev/null
 ) 2>/dev/null &

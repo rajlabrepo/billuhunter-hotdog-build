@@ -147,6 +147,30 @@ if [ ! -d $MIRROR ]; then
   log "mirror-build done: links=$(find $MIRROR -type l 2>/dev/null | wc -l) files=$(find $MIRROR -type f 2>/dev/null | wc -l) - Step 2's check will now decide"
 fi
 
+# BH-FW-REFRESH (Sir order 2026-12-23): an old mirror (185-file set)
+# was never refreshed, so 232 of 417 bundled firmware never reached
+# the live path. Every boot, add any bundled file missing from the
+# mirror (stock still wins collisions; only additions, never removal
+# of stock links - fail-safe stays).
+NHSRC=$MODDIR/system/etc/firmware
+if [ -d "$MIRROR" ] && [ -d "$NHSRC" ]; then
+  ADDED=0
+  ( cd $NHSRC && find . -type f | sed 's|^\./||' ) | while read -r f; do
+    if [ -e "$FWORIG/$f" ] || [ -L "$FWORIG/$f" ]; then
+      : # stock wins, already reachable via farm link
+    elif [ ! -f "$MIRROR/$f" ]; then
+      mkdir -p "$MIRROR/$(dirname "$f")"
+      if cp "$NHSRC/$f" "$MIRROR/$f"; then
+        chcon u:object_r:firmware_file:s0 "$MIRROR/$f" 2>/dev/null
+        log "fw-refresh added: $f"
+      else
+        log "fw-refresh FAIL copy: $f"
+      fi
+    fi
+  done
+  log "fw-refresh done: mirror files=$(find $MIRROR -type f 2>/dev/null | wc -l)"
+fi
+
 # Step 2: full check of the mirror. Any single shortcoming = NO bind.
 if [ ! -d $MIRROR ]; then
   log "FAIL: mirror $MIRROR does not exist, no bind will happen"
@@ -169,6 +193,19 @@ if [ "$ACT" != "$EXPECT_MD5" ]; then
   exit 0
 fi
 NHFILES=$(find $MIRROR -type f 2>/dev/null | wc -l)
+# BH-FW-REFRESH verify: every bundled firmware must be reachable in
+# the mirror (as NH file or stock farm link), else NO bind.
+if [ -d "$NHSRC" ]; then
+  MISSING=$( ( cd $NHSRC && find . -type f | sed 's|^\./||' ) | while read -r f; do
+    [ -e "$MIRROR/$f" ] || [ -L "$MIRROR/$f" ] || echo "$f"
+  done | wc -l )
+  BUNDLED=$(find $NHSRC -type f 2>/dev/null | wc -l)
+  log "fw-verify: bundled=$BUNDLED missing_from_mirror=$MISSING"
+  if [ "$MISSING" -ne 0 ]; then
+    log "FAIL: $MISSING bundled firmware not in mirror, no bind will happen"
+    exit 0
+  fi
+fi
 log "mirror verified: stock_links=$LINKS nh_files=$NHFILES spot_md5=OK"
 
 # Step 2.5: SELinux context fix (the confirmed cure for the 2026-12-01
