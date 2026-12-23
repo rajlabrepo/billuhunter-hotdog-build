@@ -1579,7 +1579,7 @@ grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
 [ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip vdlkm"
 echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
 sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
-sed -i "s/^description=.*/description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) crDroid Android 16 - auto-build set ($MODCOUNT modules)/" "$PACK/module.prop"
+sed -i "s|^description=.*|description=NetHunter kernel modules for OnePlus 7T Pro (hotdog) crDroid 12.14 Android 16|" "$PACK/module.prop"
 run_live "module zip packaging" bash -c "cd '$PACK' && zip -r -q -1 -y '$DIST/BilluHunter-NetHunter-Modules-hotdog.zip' ."
 echo "Magisk module zip done: $MODCOUNT modules"
 
