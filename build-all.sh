@@ -1520,7 +1520,9 @@ mkdir -p "$PACK/backend" "$PACK/modules/manual" "$PACK/modules/auto"
 : > "$PACK/modules.tsv.new"
 while read -r name; do
   [ -z "$name" ] && continue
-  [ "$name" = "gspca_main.ko" ] && continue # vendor_dlkm copy ships only in kernel zip
+  # gspca_main ships in backend too: all 49 gspca_* manual subdrivers depend
+  # on it, and the loader only resolves deps inside this zip. The kernel-zip
+  # vdlkm copy stays as the stock vendor_dlkm match. (2026-12-24 live FAIL)
   if [ -f "$MODSTAGE/$name" ]; then
     cp "$MODSTAGE/$name" "$PACK/backend/$name"
     ln -sf "../../backend/$name" "$PACK/modules/auto/$name"
@@ -1531,7 +1533,8 @@ done < "$SCRIPT_DIR/backend-list.txt"
 for ko in "$MODSTAGE"/*.ko; do
   name=$(basename "$ko")
   [ "$name" = "qca_cld3_wlan.ko" ] && continue # vendor_dlkm copy ships only in kernel zip
-  [ "$name" = "gspca_main.ko" ] && continue
+  [ "$name" = "wlan.ko" ] && continue # same driver as qca_cld3_wlan.ko (name=wlan), duplicate slipped in before 2026-12-24
+  [ "$name" = "gspca_main.ko" ] && continue # already in backend (auto) above
   [ -f "$PACK/backend/$name" ] && continue
   cp "$ko" "$PACK/modules/manual/$name"
   _n="${name%.ko}"; _n="${_n//-/_}"
@@ -1575,7 +1578,26 @@ grep -q 'BH-FW-REFRESH' "$PACK/service.sh" || die "firmware mirror refresh missi
 grep -q 'retry passes' "$PACK/unload-manual.sh" || die "unload retry-order fix missing"
 grep -q '/bus/usb' "$PACK/usb-bind.sh" || die "usb-bind guard fix missing"
 [ ! -e "$PACK/modules/manual/qca_cld3_wlan.ko" ] || die "vendor driver duplicate in module zip"
-[ ! -e "$PACK/backend/gspca_main.ko" ] || die "vendor driver duplicate in module zip"
+[ ! -e "$PACK/modules/manual/wlan.ko" ] || die "wlan.ko duplicate in module zip (vendor qca_cld3_wlan.ko is the boot copy)"
+[ -f "$PACK/backend/gspca_main.ko" ] || die "gspca_main missing from module zip backend (49 gspca_* deps would FAIL)"
+grep -q "^gspca_main	auto	gspca_main.ko$" "$PACK/modules.tsv" || die "gspca_main entry missing from modules.tsv"
+# Every dependency in deps.tsv must resolve inside this zip (2026-12-24:
+# gspca_main was the only missing dep and 49 modules failed on the phone).
+python3 - "$PACK/modules.tsv" "$PACK/deps.tsv" <<'PYEOF' || die "deps.tsv references a module not in this zip"
+import sys
+mods = {l.split('\t')[0] for l in open(sys.argv[1]) if l.strip()}
+missing = {}
+for line in open(sys.argv[2]):
+    parts = line.rstrip('\n').split('\t')
+    if len(parts) < 2 or not parts[1]:
+        continue
+    for dep in parts[1].split(','):
+        if dep not in mods:
+            missing.setdefault(dep, []).append(parts[0])
+for dep, users in sorted(missing.items()):
+    print(f"missing dep: {dep} needed by {len(users)} modules")
+sys.exit(1 if missing else 0)
+PYEOF
 [ -f "$AK3/vdlkm/qca_cld3_wlan.ko" ] && [ -f "$AK3/vdlkm/gspca_main.ko" ] || die "vendor drivers missing from kernel zip vdlkm"
 echo "packaging asserts passed: symlinks resolve, tsv/deps counts = $MODCOUNT, banners + AK3 + vendor mapper OK"
 sed -i "s/^version=.*/version=1.2/; s/^versionCode=.*/versionCode=3/" "$PACK/module.prop"
