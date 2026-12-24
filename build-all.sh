@@ -1080,6 +1080,7 @@ for p in \
   hci_core.c.patch \
   btusb.c.patch \
   btrtl.c.patch \
+  bluetooth-smp-public-key-x-coord-cve-2026-157569.patch \
   ; do
   if [ "$p" = "03-boeffla-wakelock-blocker-upstream.patch" ]; then
     apply_boeffla
@@ -1113,7 +1114,7 @@ done
 stage "4 - Module-build source fixes (Build 11 stage patches)"
 for p in "$SCRIPT_DIR"/patches/*.patch; do
   case "$(basename "$p")" in
-    01-*|02-*|03-*|04-*|05-*|06b-*|08-*|09-*|10-bbr2*|11-klapse*|12-sound*|13-sweep*|14-sound*|16-bbr2*|btclone*|bluetooth.h.patch|hci.h.patch|hci_core.c.patch|btusb.c.patch|btrtl.c.patch) continue ;;
+    01-*|02-*|03-*|04-*|05-*|06b-*|08-*|09-*|10-bbr2*|11-klapse*|12-sound*|13-sweep*|14-sound*|16-bbr2*|btclone*|bluetooth.h.patch|hci.h.patch|hci_core.c.patch|btusb.c.patch|btrtl.c.patch|bluetooth-smp-public-key-x-coord-cve-2026-157569.patch) continue ;;
   esac
   if [ "$(basename "$p")" = "ucan-backport-v419.patch" ]; then
     apply_ucan
